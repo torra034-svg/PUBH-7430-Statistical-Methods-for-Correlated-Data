@@ -1,0 +1,143 @@
+---
+title: "Group Project - Patrick Torralba"
+author: "Patrick Torralba"
+format: 
+  html:
+    theme: flatly
+    fontsize: 0.8em
+    code-fold: FALSE
+    code-tools: TRUE
+    code-copy: TRUE
+    toc: TRUE
+    toc-depth: 4
+    smooth-scroll: TRUE
+    embed-resources: TRUE
+    fig-align: center
+editor: visual
+---
+
+# Preliminary
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  message = FALSE,
+  warning = FALSE
+)
+```
+
+
+## Library
+
+```{r}
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE 
+
+
+library(tidyverse)
+```
+
+## Import Data
+
+```{r}
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE 
+
+# icu_stays <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\icu_ex\\icustays.csv\\icustays.csv")
+# 
+# chart_events <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\icu_ex\\chartevents.csv\\chartevents.csv")
+
+input_events <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\icu_ex\\inputevents.csv\\inputevents.csv")
+
+patients <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\hosp_ex\\patients.csv\\patients.csv")
+```
+
+# Data Cleaning
+
+## Define vasoitems
+
+```{r}
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE 
+
+
+vaso_table <- tibble(
+  itemid = c(
+    221906,
+    221289,
+    221662,
+    221749,
+    222315
+  ),
+  vasopressor = c(
+    "Norepinephrine",
+    "Epinephrine",
+    "Dopamine",
+    "Phenylephrine",
+    "Vasopressin"
+  )
+)
+
+
+```
+
+## Join patients
+
+```{r}
+
+input_events_v2 <- input_events  |> 
+  left_join(patients |>  select(subject_id, anchor_age, gender), by = "subject_id")
+```
+
+## Select variables of interest, join vaso_table, filter to vasopressors of interest
+
+```{r}
+
+
+input_events_v3 <- input_events_v2 |> 
+  select(subject_id, stay_id, anchor_age, gender, patientweight, itemid, amount, amountuom) |> 
+  left_join(vaso_table, by = "itemid") |> 
+  filter(!is.na(vasopressor)) |> 
+  select(-itemid) |> 
+  relocate(vasopressor, .after = patientweight)
+  
+```
+
+## Standardize all vasopressors
+```{r}
+
+input_events_v4 <- input_events_v3 |> 
+  mutate(NE_standardized_amount = case_when(
+    vasopressor == "Norepinephrine" ~ amount,
+    vasopressor == "Epinephrine" ~ (amount*1),
+    vasopressor == "Dopamine" ~ (amount/100),
+    vasopressor == "Phenylephrine" ~ (amount/10),
+    vasopressor == "Vasopressin" ~ (amount*2.5),    
+  )) |>
+  relocate(NE_standardized_amount, .after = "amount")
+```
+
+
+
+## Aggregate Vasopressors by Stay ID
+
+```{r}
+#| label: tbl-vaso-agg
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| tbl-cap: "Vasopressor Aggregate Table"
+#| tbl-cap-location: top
+
+library(kableExtra)
+
+
+vaso_agg <- input_events_v4 |> 
+  group_by(subject_id, stay_id, vasopressor, amountuom) |> 
+  summarize(total_amount = sum(NE_standardized_amount) |> 
+              round(digits = 2)) |> 
+  relocate(amountuom, .after = total_amount)
+
+kable(vaso_agg)
+```

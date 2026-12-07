@@ -1,0 +1,256 @@
+---
+title: "Assignment 4 - Patrick Torralba"
+author: "Patrick Torralba"
+format: 
+  html:
+    theme: flatly
+    fontsize: 0.8em
+    code-fold: FALSE
+    code-tools: TRUE
+    code-copy: TRUE
+    toc: TRUE
+    toc-depth: 4
+    smooth-scroll: TRUE
+    embed-resources: TRUE
+    fig-align: center
+    message: FALSE
+    warning: FALSE
+    echo: TRUE
+editor: visual
+---
+
+# Preliminary
+
+## Library
+
+```{r}
+library(tidyverse)
+
+```
+
+## Import data
+
+```{r}
+vit <- read_csv("vitaminE2026.csv") |> 
+  mutate(visit = as.factor(visit) |> 
+           relevel(ref = "1"))
+```
+
+# Question 1: Effect of time on vitamin E levels using LMM
+
+For this question, we will be using data from a longitudinal Phase II randomized trial evaluating the effect of beta-carotene supplementation on vitamin E levels. We will only use data from the group who received no supplementation (i.e., the control group). Each subject has outcomes measured at three time points: baseline, 3 months, and 9 months. You should treat all three of these outcomes (including the baseline measurement) as a set of correlated outcomes for each subject. Also, you should treat time (in months post-baseline) as a continuous variable.
+
+## 1a) Spaghetti Plot
+
+Make a spaghetti plot of individual vitamin E trajectories over time.
+
+```{r}
+#| label: fig-spag-plot
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| fig-cap: "Vitamin E Trajectories by Visit over Time"
+#| fig-cap-location: top
+
+ggplot(vit, aes(x = timemonths, y = vite, group = id, color = visit)) + 
+  geom_line() +
+  geom_point() +
+  labs(x = "Time (months)",
+       y = "Vitamin E Lsevels (ug/dl)")
+
+```
+
+## 1b) Simple Linear Model: Vitamin E vs Time
+
+Fit a simple linear model of vitamin E level versus time (in months post-baseline), which ignores the correlation between outcomes on the same subject. Report the estimate and standard error for the time effect. How do you expect the SE of the time effect from the simple linear model to compare to the SE of the time effect from a mixed model with random intercepts? Justify your answer using what we have learned previously about the impact of ignoring correlation.
+
+Note to self: We are ignoring within-cluster correlation.
+
+```{r}
+#| label: tbl-slm
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| tbl-cap: "Simple Linear Model: Vitamin Levels and Time (months)"
+#| tbl-cap-location: top
+
+library(scales)
+library(broom)
+library(kableExtra)
+
+linear_model <- lm(vite ~ timemonths, data = vit)
+
+
+tidy(linear_model, conf.int = TRUE) |> 
+  mutate(p.value = pvalue(p.value, accuracy = 0.01, add_p = TRUE)) |>
+  kable(digits = 2)
+
+```
+
+**After fitting a simple linear model, the coefficient estimate and standard error for the time in months is the following: -0.19 and 0.08, respectively. When comparing our simple linear model's standard error to the mixed model's standard error, I expect our simple linear model to have unreliable standard errors for the time effect because we are ignoring correlated data. Specifically, in this context when we ignore within-cluster correlated data, our coefficient estimate for the time effect is similar, but the standard error is larger resulting in inaccurate p-values and confidence intervals. In this case, the p-values and confidence intervals would be too large resulting in a lower likelihood of finding the time effect statistically significant.**
+
+## 1c) Linear Mixed Effect Model
+
+Fit a linear mixed effects model for vitamin E level with a fixed effect for time (in months post-baseline) and a random intercept. Report the estimate, standard error, and 95% confidence interval for the time effect. In a sentence suitable for a scientific publication, interpret the time effect.
+
+```{r}
+#| label: tbl-lmm
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| tbl-cap: "Random Intercept Model"
+#| tbl-cap-location: top
+
+library(scales)
+library(lmerTest)
+library(broom.mixed)
+
+## Random Intercept Model
+lmm <- lmer(vite ~ timemonths + (1 | id), data = vit)
+
+tidy(lmm, conf.int = TRUE) |> 
+  mutate(p.value = pvalue(p.value, accuracy = 0.01, add_p = TRUE)) |> 
+  kable(digits = 2)
+```
+
+**After fitting a random intercept model for the vitamin E level with a fixed effect for time and a random intercept for individual we found that for every 1 unit increase in months results in a -0.19 (ug/dl) vitamin E level. This finding is statistically significant given that p-value \< 0.01 and the 95% confidence interval is between -0.27 and -0.12. The standard error for the time in months is 0.03.**
+
+## 1d) Estimated Variance: Random Intercept vs Residual Errors
+
+For the model you fit in 1(c), report the estimated variance of the random intercepts and the estimated variance of the residual errors. From this, do you conclude that there is more within-subject variability or more between-subject variability?
+
+```{r}
+#| label: tbl-var
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| tbl-cap: "Estimated Variance of Random Intercepts and Residual Errors"
+#| tbl-cap-location: top
+
+library(lme4)
+
+VarCorr(lmm) |> 
+  as.tibble() |> 
+  kable(digits = 2)
+
+
+```
+
+**The estimated variance of the random intercept and the residual errors are 1.65 and 0.39, respectively. Since the random intercept error variance (the between-cluster) is much larger than the residual error variance (the within-cluster), I conclude that there is more between-cluster variability than within-cluster variability. Therefore, there is more between-cluster variability in vitamin E levels than within-cluster variability.**
+
+## 1e) Random Slope Model
+
+Now fit a linear mixed effects model for vitamin E level with a fixed effect for time along with random intercepts and random slopes for time. Report the estimate, standard error, and 95% confidence interval for the time effect. In a sentence suitable for a scientific publication, interpret the time effect. R coding notes: When fitting this model in R, you may encounter a warning about a singular fit (“boundary (singular) fit: see ?isSingular”), which indicates that the random-effects structure may be too complex for the available data. For this assignment, you may proceed with interpreting the fixed-effect estimates despite this warning.
+
+```{r}
+
+rs_model <- lmer(vite ~ timemonths + (timemonths|id), data = vit)
+
+
+tidy(rs_model, effects = "fixed", conf.int = TRUE) |> 
+  mutate(p.value = pvalue(p.value, accuracy = 0.01, add_p = TRUE)) |> 
+  kable(digits =2)
+```
+
+**After fitting a random slopes model for the vitamin E level with a fixed effect for time alongside random intercepts and slopes we found that a 1 month increase results in 0.19 (ug/dl) decrease in vitamin E levels. This finding is statistically significant given that p-value \< 0.01 and the 95% confidence interval is between -0.27 to -0.11. The standard error for the fixed time effect is 0.04.**
+
+# Question 2: Treatment differences over time using GEE and GLMM
+
+For this question, you will be analyzing data from a randomized clinical trial comparing two anti-fungal treatments (Itraconazole vs. Terbinafine) for toenail infection in 294 patients. Prior to treatment, study participants were evaluated at baseline for the severity of their onycholysis, which is the degree of separation of the nail plate from the nail-bed. Patients were classified as having no/mild onycholysis or moderate/severe onycholysis. They were also evaluated following treatment at weeks 4, 8, 12, 24, 36, and 48 post-baseline. When fitting your models, you should treat all of these outcomes (including the baseline measurement) as a set of correlated outcomes for each subject. The goal of your analysis is to compare the effect of the two treatments on changes in the odds of having moderate/severe onycholysis over the duration of the study.
+
+• id: Patient ID • onycholysis: Onycholysis binary outcome where 1=moderate or severe and 0=none or mild • txt: Treatment where 1=Terbinafine and 0=Itraconazole • month: Exact timing of measurement in months post-baseline • visit: Visit number (values 1, 2, 3, 4, 5, 6, or 7 with 1 = baseline)
+
+```{r}
+toe <- read_csv("toe2026.csv") |> 
+  mutate(visit = visit |> 
+           as.factor() |> 
+           relevel(ref = "1"),
+         onycholysis = as.numeric(onycholysis),
+         txt = txt |> 
+           as.factor() |> 
+           relevel(ref = "0")) |> 
+  rename(treatment = txt)
+```
+
+## 2a) Log-odds Random Slope Model
+
+First, consider a marginal model for the log odds of moderate or severe onycholysis. Write down the mean model for a GEE model for the log odds of moderate or severe onycholysis that assumes linear trends for the log odds over time, with a common intercept for the two treatment groups, but different slopes. That is, allow the log odds to change over time, with potentially different time trends between treatment groups, but assume that there is no difference between the treatment groups at baseline. For your time variable, you should use the month variable, not the visit variable. Hint: Your mean model should include three coefficients for fixed effects (i.e., an intercept plus two other coefficients).
+
+**logit(P(onycholysis=1)) = B0 + (B1 x month) + (B2 x treatment \* month)**
+
+## 2b) GEE Model Fit
+
+Fit the GEE model that you specified in 2(a) assuming an exchangeable working correlation, and report estimates and 95% confidence intervals for all of the fixed effects (including the intercept) on the scale that is most interpretable (i.e., exponentiate if needed). No interpretation is needed for this part. R coding notes: In R, you can include just the interaction between two variables x1 and x2 in a model by using the syntax x1:x2
+
+```{r}
+library(geepack)
+library(broom.mixed)
+
+
+gee_model <- geeglm(onycholysis ~ month + treatment:month,
+                    id = id,
+                    data = toe,
+                    family = binomial(link = "logit"),
+                    corstr = "exchangeable")
+
+tidy(gee_model, conf.int = TRUE, exponentiate = TRUE) |> 
+  mutate(p.value = pvalue(p.value, accuracy = 0.01, add_p = TRUE))|> 
+  kable(digits = 2)
+
+```
+
+**See Appendix 2b) GEE Model Fit**
+
+## 2c) GEE Model Interpretation
+
+Provide an interpretation for each of the three estimates/CIs that you reported in 2(b).
+
+**The intercept (B0) represents the baseline odds of onycholysis - meaning that the baseline odds of moderate or severe onycholysis in the Itraconazole group is 0.56. The month coefficient (B1) means that for every one month increase post-baseline, the moderate or severe onycholysis odds decrease by 16% for the Itraconazole group. The month:treatment interaction coefficient (B2) means that the monthly odds ratio in the Terbinafine group is 0.93 times that of the Itraconazole group. The intercept and month coefficients were found to be statistically significant (p-value \<0.01, OR = 0.56, 95% CI:\[0.43, 0.72\] and p-value \< 0.01, OR = 0.84, 95% CI:\[0.80, 0.89\], respectively). However, the interaction between month and treatment coefficient was not found to be statistically significant given that the p-value = 0.15 with a 95% confidence interval between 0.83 to 1.03.**
+
+## 2d) GLMM Specification
+
+Now, consider a conditional model for the patient-specific log odds of moderate or severe onycholysis. Write down the mean model for a generalized linear mixed model (GLMM) with random intercepts. Once again, allow for each treatment group to have different time-varying treatment effects but assume there is no difference between the treatment groups at baseline. Hint: Your mean model should include three coefficients for fixed effects and one random effect.
+
+**logit(P(onycholysis=1)) = B0 + (B1 x month) + (B2 x treatment \* month) + b1**
+
+## 2e) GLMM Fit
+
+Fit the GLMM model that you specified in 2(d) and report estimates and 95% confidence intervals for all of the fixed effects (including the intercept) on the scale that is most interpretable (i.e., exponentiate if needed). No interpretation is needed for this part. R coding notes: Please include nAGQ = 50 as an argument in your glmer() function call so that R and SAS produce similar results
+
+```{r}
+library(broom.mixed)
+library(lmerTest)
+
+glmm_model <- glmer(onycholysis ~ month + treatment:month + (1|id),
+                    family = binomial(link = "logit"),
+                    data = toe,
+                    nAGQ = 50)
+
+
+tidy(glmm_model, conf.int = TRUE, exponentiate = TRUE) |> 
+  mutate(p.value = pvalue(p.value, accuracy = 0.01, add_p = TRUE)) |> 
+  kable(digits = 2)
+
+## Random Effects
+VarCorr(glmm_model)
+```
+
+**See Appendix 2e) GLMM Model Fit**
+
+## 2f) GLMM Interpretation 
+
+Provide an interpretation for each of the three estimates/CIs that you reported in 2(e)
+
+**The intercept coefficient (B0 = 0.18) represents the subject-specific baseline odds of moderate/severe onycholysis for an person whose random-intercept is zero. The month coefficient (B1) means that for every one month increase post-baseline, the moderate/severe onycholysis odds decrease by 32% in the Itraconazole group. The month:treatment1 coefficient (B2) means that the monthly odds-ratio is 13% lower than the Itraconazole group. Lastly, the estimated standard deviation of the random intercepts (b1) is 4.00 - meaning that there is high baseline log-odds between-cluster variability. The month coefficient was found to be statistically significant given that p-value \< 0.01 and the 95% confidence interval includes 0.62 to 0.74. The interaction between month and treatment coefficient was also found to be statistically significant given that p-value = 0.03 with a 95% confidence interval between 0.76 to 0.98**
+
+## 2g) GLMM Estimate Interpretation
+
+Report on how the estimates for the treatment by time interaction that you obtained from the marginal (GEE) and conditional (GLMM) models differ. Why do these estimates differ?
+
+**These estimates differ because both the marginal (GEE) and conditional (GLMM) models are using a logit link function which is a non-identity link. When we use non-identity links, in this case a binomial distribution with a logit link, the marginal and conditional odds ratios are not equivalent due to the non-collapsibility of odds ratios. Essentially, the marginal and conditional model are not equivalent when using a non-identity link function because the logit link inherently is non-linear - meaning that averaging over patient-specific effects produces fundamentally different odds-ratios than population-level odds-ratios.**
+
+## 2h) GEE vs GLMM
+
+Which model (GEE or GLMM) do you think provides a more relevant estimate of the differences in the treatment effect over time in the setting of a physician deciding between these two treatments for a particular patient? Which model (GEE or GLMM) is more relevant in the setting of considering the impact for an entire group of patients (e.g., a hospital deciding on their formulary)? Provide short justifications for your answers.
+
+**In the context of a physician deciding treatment type for an individual patient, I think a GLMM is more appropriate because the model estimates conditional within-cluster differences via random effects such as a random-intercept. Thus, the GLMM model is highly applicable towards a specific individual patient. However, if we were interested in population level impacts such as patient population, a GEE model is more applicable because GEE is better suited to estimating the average treatment effects across a population.**

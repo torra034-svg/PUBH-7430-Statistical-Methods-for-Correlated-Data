@@ -1,0 +1,410 @@
+---
+title: "EDA Figures and Tables - Patrick Torralba"
+author: "Patrick Torralba"
+format: 
+  html:
+    theme: flatly
+    fontsize: 0.8em
+    code-fold: FALSE
+    code-tools: TRUE
+    code-copy: TRUE
+    toc: TRUE
+    toc-depth: 4
+    smooth-scroll: TRUE
+    embed-resources: TRUE
+    fig-align: center
+    message: FALSE
+    warning: FALSE
+editor: visual
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = TRUE,
+  warning = FALSE,
+  message = FALSE,
+  fig.path = "Export/"
+)
+
+```
+
+# Preliminary
+
+## Library
+
+```{r}
+
+library(tidyverse)
+```
+
+## Import Data
+
+```{r}
+
+admissions <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\hosp_ex\\admissions.csv\\admissions.csv")
+
+input_events <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\icu_ex\\inputevents.csv\\inputevents.csv")
+
+patients <- read_csv("C:\\local_R_directory\\PUBH-7430-Statistical-Methods-for-Correlated-Data\\Group Project\\hosp_ex\\patients.csv\\patients.csv")
+```
+
+# Data Cleaning
+
+## Define vasoitems
+
+```{r}
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE 
+
+
+vaso_table <- tibble(
+  itemid = c(
+    221906,
+    221289,
+    221662,
+    221749,
+    222315
+  ),
+  vasopressor = c(
+    "Norepinephrine",
+    "Epinephrine",
+    "Dopamine",
+    "Phenylephrine",
+    "Vasopressin"
+  )
+)
+
+
+```
+
+## Join patients
+
+```{r}
+
+input_events_v2 <- input_events  |> 
+  left_join(patients |>  select(subject_id, anchor_age, gender), by = "subject_id")
+```
+
+## Select variables of interest, join vaso_table, filter to vasopressors of interest
+
+```{r}
+
+
+input_events_v3 <- input_events_v2 |> 
+  select(
+    subject_id,
+    hadm_id,
+    stay_id,
+    starttime,
+    endtime,
+    anchor_age,
+    gender,
+    patientweight,
+    itemid,
+    amount,
+    amountuom,
+    rate,
+    rateuom
+  ) |> 
+  left_join(vaso_table, by = "itemid") |> 
+  filter(!is.na(vasopressor)) |> 
+  select(-itemid) |> 
+  relocate(vasopressor, .after = patientweight)
+```
+
+## Standardize all vasopressors
+
+```{r}
+
+input_events_v4 <- input_events_v3 |> 
+  mutate(NE_standardized_amount = case_when(
+    vasopressor == "Norepinephrine" ~ amount,
+    vasopressor == "Epinephrine" ~ (amount*1),
+    vasopressor == "Dopamine" ~ (amount/100),
+    vasopressor == "Phenylephrine" ~ (amount/10),
+    vasopressor == "Vasopressin" ~ (amount*2.5),    
+  )) |>
+  mutate(NE_standardized_amount = round(NE_standardized_amount, 2)) |> 
+  relocate(NE_standardized_amount, .after = "amount")
+```
+
+# Table 1
+
+Input events is my base table.
+
+## Data Cleaning
+
+### Clean Patients
+
+```{r}
+patients_v2 <- patients |> 
+  select(subject_id, gender, anchor_age)
+```
+
+### Clean Input events
+
+```{r}
+input_events_tbl <- input_events |> 
+  arrange(desc(endtime)) |> 
+  select(subject_id, patientweight, endtime) |> 
+  distinct(subject_id, .keep_all = TRUE) |> 
+  select(-endtime)
+
+```
+
+### Clean Admissions
+
+Need to clean admissions prior to joining so I have a clean 1-to-1 relationship
+
+I arrange it in descending order by discharge time so we have the most recent data
+
+```{r}
+admissions_v2 <- admissions |> 
+  select(
+    hadm_id,
+    marital_status,
+    race
+  ) |> 
+  distinct(hadm_id, .keep_all = TRUE)
+
+
+```
+
+## Create Table 1: General Demographic Table
+
+```{r}
+
+library(kableExtra)
+
+icu_cohort <- input_events_v3 |> 
+  distinct(subject_id, hadm_id, stay_id) |> 
+  left_join(
+    patients_v2,
+    by = "subject_id"
+  ) |> 
+  left_join(
+    admissions_v2,
+    by = "hadm_id"
+  )
+```
+
+### Need to calculate median patient ICU weight due to multiple values
+
+```{r}
+weight_tbl <- input_events_v3 |> 
+  group_by(stay_id) |> 
+  summarise(
+    patientweight = if (all(is.na(patientweight))) {
+      NA_real_
+    } else {
+      median(patientweight, na.rm = TRUE)
+    },
+    .groups = "drop"
+  )
+```
+
+### Join back to icu_cohort table
+
+```{r}
+icu_cohort <- icu_cohort |> 
+  left_join(weight_tbl, by = "stay_id")
+```
+
+### Final Table 1
+
+```{r}
+#| label: tbl-ftbl1
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| tbl-cap: "ICU Cohort Demographic"
+#| tbl-cap-location: top
+
+library(gtsummary)
+
+tbl.1 <- icu_cohort |> 
+  select(
+    gender,
+    anchor_age,
+    race,
+    marital_status,
+    patientweight
+  ) |> 
+  tbl_summary(
+    label = list(
+      gender ~ "Gender",
+      anchor_age ~ "Age (years)",
+      race ~ "Race",
+      marital_status ~ "Marital Status",
+      patientweight ~ "Patient Weight (kg)"
+    ),
+    statistic = list(
+      all_continuous() ~ "{median} ({p25}, {p75})",
+      all_categorical() ~ "{n} ({p}%)"
+    ),
+    digits = list(
+      all_continuous() ~ 1,
+      all_categorical() ~ 1
+    ),
+    missing = "ifany"
+  ) |> 
+  bold_labels()
+
+tbl.1 
+```
+
+# Figures
+
+## Convert Starttime to elapsed hours
+
+This step is needed so we can calculate the trajectory of each individual by time in days instead of hours
+
+```{r}
+input_events_v4 <- input_events_v4 |> 
+  group_by(stay_id) |> 
+  arrange(starttime, .by_group = TRUE) |> 
+  mutate(
+    time_hours = as.numeric(
+      difftime(starttime, first(starttime), units = "hours")
+    )
+  ) |> 
+  ungroup()
+```
+
+```{r}
+
+input_events_v4 <- input_events_v4 |> 
+  mutate(time_days = time_hours / 24)
+```
+
+## Spaghetti Plot
+
+```{r}
+#| label: fig-raw-sp
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| fig-cap: "Unadjusted Vasopressor Trajectories During ICU Stay"
+#| fig-cap-location: top
+
+ggplot(input_events_v4, 
+       aes(
+         x = time_days,
+         y = amount,
+         group = interaction(stay_id, vasopressor)
+       )) +
+  geom_line(
+    color = "steelblue",
+    alpha = 0.2,
+    linewidth = 0.3
+  ) +
+  facet_wrap(~vasopressor, scales = "free_y", ncol = 3) +
+  scale_x_continuous(
+    breaks = seq(0, 21, by = 3),
+    limits = c(0, 21)
+  ) +
+  labs(
+    title = "Vasopressor Trajectories During ICU Stay",
+    x = "Days Since First Observation",
+    y = "Vasopressor Amount (unadjusted)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    strip.text = element_text(face = "bold")
+  )
+```
+
+## Vasopressor Boxplots
+
+### Unadjusted Vasopressor Amount
+
+```{r}
+#| label: fig-vp-boxplot
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| fig-cap: "Unadjusted Vasopressor Amounts"
+#| fig-cap-location: top
+
+ggplot(input_events_v4, aes(x = vasopressor, y = amount)) +
+  geom_boxplot(outlier.shape = NA) +
+  geom_jitter(
+    width = 0.15,
+    alpha = 0.15,
+    size = 0.5
+  ) +
+  labs(
+    title = "Unadjusted Vasopressor Amounts",
+    x = "Vasopressor",
+    y = "Vasopressor Amount (Unadjusted)"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold")
+  )
+```
+
+### Standardized Vasopressor Infusion Rates
+
+```{r}
+input_events_rate <- input_events_v4 |> 
+  select(
+    subject_id,
+    stay_id,
+    vasopressor,
+    rate,
+    rateuom,
+    starttime
+  ) |> 
+  filter(!is.na(rate))
+
+input_events_rate <- input_events_rate |> 
+  mutate(
+    vasopressor_label = paste0(vasopressor, "\n(", rateuom, ")")
+  )
+
+ggplot(input_events_rate, 
+       aes(x = "", y = rate)) +
+  geom_boxplot() +
+  facet_wrap(~vasopressor_label, scales = "free_y") +
+  labs(
+    title = "Vasopressor Infusion Rates",
+    x = NULL,
+    y = "Infusion Rate"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5, face = "bold"),
+    strip.text = element_text(face = "bold"),
+    axis.text.x = element_blank(),
+    axis.ticks.x = element_blank()
+  )
+```
+
+## Vasopressor Infusion Rates Table
+
+```{r}
+#| label: tbl-vpir
+#| message: FALSE
+#| warning: FALSE
+#| echo: TRUE  
+#| tbl-cap: "Vasopressor Infusion Rates"
+#| tbl-cap-location: top
+
+input_events_rate |> 
+  group_by(vasopressor, rateuom) |> 
+  summarise(
+    n_observations = n(),
+    n_stays = n_distinct(stay_id),
+    median = median(rate, na.rm = TRUE),
+    Q1 = quantile(rate, 0.25, na.rm = TRUE),
+    Q3 = quantile(rate, 0.75, na.rm = TRUE),
+    minimum = min(rate, na.rm = TRUE),
+    maximum = max(rate, na.rm = TRUE),
+    .groups = "drop"
+  ) |> 
+  kable()
+
+```
